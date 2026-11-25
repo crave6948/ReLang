@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private let monitor = EventMonitor()
     private let inspector = BufferInspectorController()
+    private let conversionHUD = ConversionHUDController()
     private var permissionTimer: Timer?
     private var appSwitchObserver: NSObjectProtocol?
     private var recentEvents: [String] = []
@@ -31,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupStatusBar()
+        setupHUD()
         setupInspector()
         observeAppSwitches()
         attemptStartMonitor(promptIfNeeded: true)
@@ -42,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }
         monitor.stop()
+        conversionHUD.hide()
         inspector.cleanup()
     }
 
@@ -95,12 +98,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.statusItem = item
     }
 
+    private func setupHUD() {
+        monitor.onHUDRequested = { [weak self] items, defaultSelected in
+            self?.conversionHUD.show(items: items, defaultSelected: defaultSelected)
+        }
+        monitor.onHUDConfirmKey = { [weak self] in
+            self?.conversionHUD.confirm()
+        }
+        monitor.onHUDDismissRequested = { [weak self] in
+            self?.conversionHUD.hide()
+        }
+        conversionHUD.onConfirm = { [weak self] selectedIndices in
+            self?.monitor.confirmHUDSelection(selectedIndices)
+        }
+        conversionHUD.onCancel = { [weak self] in
+            self?.monitor.cancelHUDSelection()
+        }
+    }
+
     private func setupInspector() {
         monitor.shouldIgnoreMouseClickAtScreenPoint = { [weak self] point in
-            guard let panel = self?.inspector.panel, panel.isVisible else {
-                return false
+            guard let self else { return false }
+            if self.conversionHUD.containsScreenPoint(point) {
+                return true
             }
-            return panel.frame.contains(point)
+            if let panel = self.inspector.panel, panel.isVisible, panel.frame.contains(point) {
+                return true
+            }
+            return false
         }
 
         monitor.onStateChange = { [weak self] eventMessage in
@@ -136,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             buffer: monitor.currentBuffer,
             isEnabled: monitor.isEnabled,
             isReplaying: monitor.currentlyReplaying,
+            isHUDActive: monitor.isHUDActive,
             isCapsLockDown: monitor.isCapsLockPhysicallyDown,
             currentInputSourceID: monitor.activeInputSourceID(),
             lastReleaseDelta: monitor.lastCapsLockDelta,
@@ -177,7 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateMenuState(trusted: Bool) {
         if trusted && monitor.isRunning {
             statusMenuItem?.title = monitor.isEnabled
-                ? "Status: Active (Double-tap Caps Lock)"
+                ? "Status: Active (Double-tap Caps Lock for HUD)"
                 : "Status: Paused"
             permissionMenuItem?.title = "Accessibility: Granted"
             permissionMenuItem?.isEnabled = false

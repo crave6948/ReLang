@@ -12,19 +12,16 @@ struct BufferSnapshot: Codable, Equatable, Sendable {
         let shiftedFlags: [Bool]
         let trailingSpaces: Int
         let inputSource: String
-        let isConverted: Bool
-        let isNextTarget: Bool
     }
 
     let timestamp: String
     let isEnabled: Bool
     let isReplaying: Bool
+    let isHUDActive: Bool
     let isCapsLockDown: Bool
     let currentInputSource: String
     let count: Int
     let maxLength: Int
-    let nextTargetGroupIndex: Int?
-    let nextBackspaceCount: Int?
     let lastReleaseDeltaMs: Int?
     let groups: [GroupItem]
     let recentEvents: [String]
@@ -34,12 +31,11 @@ struct BufferSnapshot: Codable, Equatable, Sendable {
             timestamp: iso8601String(from: Date()),
             isEnabled: isEnabled,
             isReplaying: false,
+            isHUDActive: false,
             isCapsLockDown: false,
             currentInputSource: KeyCodeLabel.shortSourceName(currentInputSourceID),
             count: 0,
             maxLength: TypingBuffer.defaultMaxLength,
-            nextTargetGroupIndex: nil,
-            nextBackspaceCount: nil,
             lastReleaseDeltaMs: nil,
             groups: [],
             recentEvents: []
@@ -50,15 +46,13 @@ struct BufferSnapshot: Codable, Equatable, Sendable {
         buffer: TypingBuffer,
         isEnabled: Bool,
         isReplaying: Bool,
+        isHUDActive: Bool = false,
         isCapsLockDown: Bool,
         currentInputSourceID: String?,
         lastReleaseDelta: TimeInterval?,
         recentEvents: [String],
         timestamp: Date = Date()
     ) -> BufferSnapshot {
-        let plan = buffer.nextConversionPlan()
-        let targetIndex: Int? = (plan?.resetsConvertedState == false) ? plan?.segments.first?.groupIndex : nil
-
         let groupItems = buffer.groups.enumerated().map { idx, group in
             let all = group.allKeystrokes
             return GroupItem(
@@ -67,9 +61,7 @@ struct BufferSnapshot: Codable, Equatable, Sendable {
                 rawKeyCodes: all.map(\.keyCode),
                 shiftedFlags: all.map(\.isShifted),
                 trailingSpaces: group.trailingSpaces.count,
-                inputSource: KeyCodeLabel.shortSourceName(group.inputSourceID),
-                isConverted: group.isConverted,
-                isNextTarget: idx == targetIndex
+                inputSource: KeyCodeLabel.shortSourceName(group.inputSourceID)
             )
         }
 
@@ -79,12 +71,11 @@ struct BufferSnapshot: Codable, Equatable, Sendable {
             timestamp: iso8601String(from: timestamp),
             isEnabled: isEnabled,
             isReplaying: isReplaying,
+            isHUDActive: isHUDActive,
             isCapsLockDown: isCapsLockDown,
             currentInputSource: KeyCodeLabel.shortSourceName(currentInputSourceID),
             count: buffer.count,
             maxLength: buffer.maxLength,
-            nextTargetGroupIndex: targetIndex,
-            nextBackspaceCount: plan?.backspaceCount,
             lastReleaseDeltaMs: deltaMs,
             groups: groupItems,
             recentEvents: recentEvents
@@ -286,6 +277,9 @@ private struct BufferInspectorView: View {
                     s.isCapsLockDown ? "Caps DOWN" : "Caps UP",
                     color: s.isCapsLockDown ? .orange : .secondary
                 )
+                if s.isHUDActive {
+                    badge("HUD OPEN", color: .accentColor)
+                }
                 if s.isReplaying {
                     badge("REPLAYING", color: .purple)
                 }
@@ -312,7 +306,7 @@ private struct BufferInspectorView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(s.groups) { group in
-                            groupRow(group, nextBackspaceCount: s.nextBackspaceCount)
+                            groupRow(group)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -336,7 +330,7 @@ private struct BufferInspectorView: View {
         .frame(minWidth: 320, minHeight: 220)
     }
 
-    private func groupRow(_ group: BufferSnapshot.GroupItem, nextBackspaceCount: Int?) -> some View {
+    private func groupRow(_ group: BufferSnapshot.GroupItem) -> some View {
         HStack(alignment: .center, spacing: 6) {
             Text("#\(group.index)")
                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -349,37 +343,12 @@ private struct BufferInspectorView: View {
             Spacer(minLength: 4)
 
             badge(group.inputSource, color: .teal)
-
-            if group.isConverted {
-                Text("✓")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.green)
-            }
-
-            if group.isNextTarget {
-                HStack(spacing: 3) {
-                    Text("NEXT")
-                    if let bs = nextBackspaceCount {
-                        Text("⌫\(bs)")
-                    }
-                }
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(Color.accentColor.opacity(0.2))
-                .foregroundStyle(Color.accentColor)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-            }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: 6)
-                .fill(group.isNextTarget ? Color.accentColor.opacity(0.08) : Color.secondary.opacity(0.08))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(group.isNextTarget ? Color.accentColor.opacity(0.6) : Color.clear, lineWidth: 1)
+                .fill(Color.secondary.opacity(0.08))
         )
     }
 

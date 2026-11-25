@@ -72,6 +72,14 @@ struct InputSourceSwitcher {
         return currentID
     }
 
+    /// Resolves the target input source ID when switching from `originSourceID`
+    /// without changing the active macOS input source.
+    func targetInputSourceID(from originSourceID: String? = nil) -> String? {
+        let sources = enabledKeyboardSources()
+        guard !sources.isEmpty else { return nil }
+        return resolveTargetSource(from: originSourceID, in: sources)?.id ?? currentInputSourceID()
+    }
+
     /// Unconditionally switches between English and Thai relative to `originSourceID`
     /// (or the current source) via `TISSelectInputSource`.
     @discardableResult
@@ -79,6 +87,29 @@ struct InputSourceSwitcher {
         let sources = enabledKeyboardSources()
         guard !sources.isEmpty else { return nil }
 
+        let currentID = currentInputSourceID()
+        guard let destination = resolveTargetSource(from: originSourceID, in: sources) else {
+            return currentID
+        }
+
+        TISSelectInputSource(destination.source)
+        return destination.id
+    }
+
+    /// Translates a sequence of keystrokes into a preview string using the specified input source layout.
+    func translateString(_ keystrokes: [RecordedKeystroke], forSourceID sourceID: String?) -> String {
+        keystrokes.map { keystroke in
+            if keystroke.isSpace {
+                return " "
+            }
+            if let units = translate(keystroke, forSourceID: sourceID), !units.isEmpty {
+                return String(utf16CodeUnits: units, count: units.count)
+            }
+            return KeyCodeLabel.label(for: keystroke)
+        }.joined()
+    }
+
+    private func resolveTargetSource(from originSourceID: String?, in sources: [KeyboardSource]) -> KeyboardSource? {
         let currentID = currentInputSourceID()
         let referenceID = originSourceID ?? currentID
         let referenceSource = sources.first { $0.id == referenceID }
@@ -96,11 +127,7 @@ struct InputSourceSwitcher {
             target = nextSource(after: referenceID, in: sources)
         }
 
-        let resolvedTarget = target ?? nextSource(after: referenceID, in: sources)
-        guard let destination = resolvedTarget else { return currentID }
-
-        TISSelectInputSource(destination.source)
-        return destination.id
+        return target ?? nextSource(after: referenceID, in: sources)
     }
 
     /// Translates a physical `(keyCode, isShifted)` directly using the system `TISInputSource`'s
