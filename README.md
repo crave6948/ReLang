@@ -12,6 +12,8 @@
 
 A lightweight native macOS menu bar utility that converts recently typed text between English and Thai keyboard layouts and switches your active input source on demand.
 
+![ReLang Demo](assets/demo.gif)
+
 ## Features
 
 - **Double-Tap Caps Lock Trigger**: Double-tap `Caps Lock` to open the conversion HUD without interrupting normal single-tap behavior.
