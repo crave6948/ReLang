@@ -1,0 +1,31 @@
+# macOS
+.DS_Store
+._*
+
+# Swift / SwiftPM
+.build/
+.swiftpm/
+/.build
+/.swiftpm
+build/
+Package.resolved
+
+# Xcode
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+*.xcuserstate
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Environment & Editors
+.env
+.env.*
+.vscode/
+.idea/
+*.swp
+*~
