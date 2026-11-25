@@ -17,10 +17,14 @@ final class EventMonitor {
     private let switcher = InputSourceSwitcher()
     private let replayer = KeystrokeReplayer()
     private var isReplaying = false
+    private(set) var isHUDActive = false
     private var inputSourceObserver: NSObjectProtocol?
 
     var shouldIgnoreMouseClickAtScreenPoint: ((NSPoint) -> Bool)?
     var onStateChange: ((String?) -> Void)?
+    var onHUDRequested: (([HUDWordItem], Set<Int>) -> Void)?
+    var onHUDConfirmKey: (() -> Void)?
+    var onHUDDismissRequested: (() -> Void)?
 
     var currentBuffer: TypingBuffer { buffer }
     var currentlyReplaying: Bool { isReplaying }
@@ -135,6 +139,10 @@ final class EventMonitor {
     }
 
     func clearBuffer(reason: String? = nil) {
+        if isHUDActive {
+            isHUDActive = false
+            onHUDDismissRequested?()
+        }
         let wasEmpty = buffer.isEmpty
         buffer.clear()
         doubleTapDetector.reset()
@@ -142,6 +150,22 @@ final class EventMonitor {
             ? (reason.map { "Buffer cleared (\($0))" } ?? "Buffer cleared")
             : nil
         onStateChange?(eventMessage)
+    }
+
+    func confirmHUDSelection(_ selectedIndices: Set<Int>) {
+        isHUDActive = false
+        guard let plan = buffer.conversionPlan(forSelectedGroupIndices: selectedIndices) else {
+            onStateChange?("HUD confirm ignored (no selection)")
+            return
+        }
+        onStateChange?("HUD confirm → Replay (⌫\(plan.backspaceCount))")
+        triggerReplay(plan: plan)
+    }
+
+    func cancelHUDSelection() {
+        guard isHUDActive else { return }
+        isHUDActive = false
+        onStateChange?("HUD cancelled")
     }
 
     private func handleEvent(
@@ -220,6 +244,22 @@ final class EventMonitor {
             let flags = event.flags
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
 
+            if isHUDActive {
+                if keyCode == UInt16(kVK_Return) || keyCode == UInt16(kVK_ANSI_KeypadEnter) {
+                    onHUDConfirmKey?()
+                    return nil
+                }
+                if keyCode == UInt16(kVK_Escape) {
+                    isHUDActive = false
+                    onHUDDismissRequested?()
+                    onStateChange?("HUD cancelled (Esc)")
+                    return nil
+                }
+                // User resumed typing: dismiss HUD and handle the keystroke normally.
+                isHUDActive = false
+                onHUDDismissRequested?()
+            }
+
             // Ignore and invalidate buffer when non-Shift modifiers (Cmd/Ctrl/Opt/Fn/Help) are held.
             if flags.contains(.maskCommand)
                 || flags.contains(.maskControl)
@@ -255,11 +295,42 @@ final class EventMonitor {
         let triggered = doubleTapDetector.recordTap(at: timestamp)
         let deltaLabel = doubleTapDetector.lastDelta.map { " (Δ \(Int(($0 * 1000.0).rounded()))ms)" } ?? ""
 
-        if triggered, let plan = buffer.nextConversionPlan() {
-            onStateChange?("CapsLock UP\(deltaLabel) → Trigger (⌫\(plan.backspaceCount))")
-            triggerReplay(plan: plan)
+        if triggered {
+            if isHUDActive {
+                isHUDActive = false
+                onHUDDismissRequested?()
+                onStateChange?("CapsLock UP\(deltaLabel) → HUD dismissed")
+            } else if let items = buildHUDItems() {
+                let defaultSelected = buffer.defaultHUDSelectedGroupIndices()
+                isHUDActive = true
+                onStateChange?("CapsLock UP\(deltaLabel) → Open HUD (\(items.count) groups)")
+                onHUDRequested?(items, defaultSelected)
+            } else {
+                onStateChange?("CapsLock UP\(deltaLabel)")
+            }
         } else {
             onStateChange?("CapsLock UP\(deltaLabel)")
+        }
+    }
+
+    private func buildHUDItems() -> [HUDWordItem]? {
+        guard buffer.groups.contains(where: { !$0.keystrokes.isEmpty }) else {
+            return nil
+        }
+        return buffer.groups.enumerated().map { idx, group in
+            let sourceID = group.inputSourceID
+            let targetID = switcher.targetInputSourceID(from: sourceID)
+            let originalText = switcher.translateString(group.keystrokes, forSourceID: sourceID)
+            let convertedText = switcher.translateString(group.keystrokes, forSourceID: targetID)
+            return HUDWordItem(
+                groupIndex: idx,
+                originalText: originalText,
+                convertedText: convertedText,
+                sourceName: KeyCodeLabel.shortSourceName(sourceID),
+                targetSourceName: KeyCodeLabel.shortSourceName(targetID),
+                trailingSpaceCount: group.trailingSpaces.count,
+                isSelectable: !group.keystrokes.isEmpty
+            )
         }
     }
 

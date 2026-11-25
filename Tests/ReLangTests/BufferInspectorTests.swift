@@ -35,6 +35,7 @@ struct BufferInspectorTests {
             buffer: buffer,
             isEnabled: true,
             isReplaying: false,
+            isHUDActive: true,
             isCapsLockDown: false,
             currentInputSourceID: thai,
             lastReleaseDelta: 0.142,
@@ -44,13 +45,10 @@ struct BufferInspectorTests {
         #expect(snapshot.count == 10)
         #expect(snapshot.maxLength == 256)
         #expect(snapshot.currentInputSource == "Thai")
-        #expect(snapshot.nextTargetGroupIndex == 1)
-        #expect(snapshot.nextBackspaceCount == 4)
+        #expect(snapshot.isHUDActive == true)
         #expect(snapshot.lastReleaseDeltaMs == 142)
         #expect(snapshot.groups.count == 2)
-        #expect(snapshot.groups[0].isNextTarget == false)
         #expect(snapshot.groups[0].keys == ["v", "i", "d", "e", "o", "␣"])
-        #expect(snapshot.groups[1].isNextTarget == true)
         #expect(snapshot.groups[1].keys == ["t", "e", "s", "t"])
 
         let encoded = try JSONEncoder().encode(snapshot)

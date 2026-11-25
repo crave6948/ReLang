@@ -15,13 +15,12 @@ struct WordGroup: Equatable, Sendable {
     var keystrokes: [RecordedKeystroke]
     var trailingSpaces: [RecordedKeystroke] = []
     var inputSourceID: String?
-    var isConverted: Bool = false
 
     var allKeystrokes: [RecordedKeystroke] { keystrokes + trailingSpaces }
     var totalCount: Int { keystrokes.count + trailingSpaces.count }
 }
 
-/// Describes what KeystrokeReplayer should delete and replay on a trigger.
+/// Describes what KeystrokeReplayer should delete and replay on HUD confirmation.
 struct ConversionPlan: Equatable, Sendable {
     struct Segment: Equatable, Sendable {
         let groupIndex: Int
@@ -32,11 +31,10 @@ struct ConversionPlan: Equatable, Sendable {
 
     let backspaceCount: Int
     let segments: [Segment]
-    let resetsConvertedState: Bool
 }
 
 /// Pure buffer storing recently typed physical keystrokes grouped by word (split on Space),
-/// supporting sequential right-to-left word conversion on repeated triggers.
+/// supporting arbitrary word-group selection via the conversion HUD.
 struct TypingBuffer: Equatable, Sendable {
     static let defaultMaxLength = 256
 
@@ -94,52 +92,39 @@ struct TypingBuffer: Equatable, Sendable {
         }
     }
 
-    /// Computes the next sequential conversion plan:
-    /// - Trigger 1 converts the latest unconverted word group.
-    /// - Trigger 2 converts the previous unconverted word group (replaying already-converted words after it in their converted language).
-    /// - If all word groups are already converted, toggles all of them back.
-    func nextConversionPlan() -> ConversionPlan? {
-        guard !groups.isEmpty else { return nil }
-
-        // Find the rightmost word group with actual characters that hasn't been converted yet.
-        if let targetIndex = groups.lastIndex(where: { !$0.isConverted && !$0.keystrokes.isEmpty }) {
-            let affected = groups[targetIndex...]
-            let backspaceCount = affected.reduce(0) { $0 + $1.totalCount }
-            let segments = affected.enumerated().map { offset, group in
-                let idx = targetIndex + offset
-                return ConversionPlan.Segment(
-                    groupIndex: idx,
-                    keystrokes: group.allKeystrokes,
-                    sourceID: group.inputSourceID,
-                    shouldSwitch: idx == targetIndex
-                )
-            }
-            return ConversionPlan(
-                backspaceCount: backspaceCount,
-                segments: segments,
-                resetsConvertedState: false
-            )
+    /// Returns the default HUD selection (the rightmost group containing non-space keystrokes).
+    func defaultHUDSelectedGroupIndices() -> Set<Int> {
+        guard let lastWordIndex = groups.lastIndex(where: { !$0.keystrokes.isEmpty }) else {
+            return []
         }
+        return [lastWordIndex]
+    }
 
-        // All word groups are already converted — toggle everything back as undo.
-        guard let firstWordIndex = groups.firstIndex(where: { !$0.keystrokes.isEmpty }) else {
+    /// Computes a conversion plan for an arbitrary set of user-selected word group indices.
+    /// Deletes from the cursor back to the earliest selected group and replays every group
+    /// from there onward, switching language only for selected groups.
+    func conversionPlan(forSelectedGroupIndices selectedIndices: Set<Int>) -> ConversionPlan? {
+        let validSelected = selectedIndices.filter { idx in
+            groups.indices.contains(idx) && !groups[idx].keystrokes.isEmpty
+        }
+        guard let firstIndex = validSelected.min() else {
             return nil
         }
-        let affected = groups[firstWordIndex...]
+
+        let affected = groups[firstIndex...]
         let backspaceCount = affected.reduce(0) { $0 + $1.totalCount }
         let segments = affected.enumerated().map { offset, group in
-            let idx = firstWordIndex + offset
+            let idx = firstIndex + offset
             return ConversionPlan.Segment(
                 groupIndex: idx,
                 keystrokes: group.allKeystrokes,
                 sourceID: group.inputSourceID,
-                shouldSwitch: true
+                shouldSwitch: validSelected.contains(idx)
             )
         }
         return ConversionPlan(
             backspaceCount: backspaceCount,
-            segments: segments,
-            resetsConvertedState: true
+            segments: segments
         )
     }
 
@@ -149,7 +134,6 @@ struct TypingBuffer: Equatable, Sendable {
         for (segment, newSourceID) in zip(plan.segments, resolvedSourceIDs) {
             guard groups.indices.contains(segment.groupIndex) else { continue }
             groups[segment.groupIndex].inputSourceID = newSourceID
-            groups[segment.groupIndex].isConverted = !plan.resetsConvertedState
         }
     }
 
