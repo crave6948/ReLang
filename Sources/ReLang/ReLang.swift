@@ -52,7 +52,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
             button.image = Self.makeMenuBarIcon(enabled: true)
-            button.toolTip = "ReLang — Double-tap Caps Lock to convert typed text"
         }
 
         let menu = NSMenu()
